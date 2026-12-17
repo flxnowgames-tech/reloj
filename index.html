@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Reloj de Ajedrez</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter y JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
+    <!-- Tone.js para efectos de sonido sin archivos externos -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            touch-action: manipulation; /* Mejora respuesta táctil evitando zoom por doble toque */
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .font-mono-clock {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+        /* Rotación para el jugador superior en móviles (cara a cara) */
+        @media (max-width: 767px) {
+            .player-rotate {
+                transform: rotate(180deg);
+            }
+        }
+        /* Animación de pulso para poco tiempo */
+        @keyframes pulse-danger {
+            0%, 100% { background-color: #ef4444; }
+            50% { background-color: #dc2626; }
+        }
+        .animate-low-time {
+            animation: pulse-danger 1s infinite ease-in-out;
+        }
+        /* Transición suave para paneles */
+        .clock-panel {
+            transition: background-color 0.2s ease, color 0.2s ease, transform 0.1s ease, opacity 0.2s ease;
+        }
+        .clock-panel:active:not(:disabled) {
+            transform: scale(0.99);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-[100dvh] w-screen overflow-hidden flex flex-col">
+
+    <!-- Contenedor Principal -->
+    <main class="flex-1 flex flex-col md:flex-row relative w-full h-full">
+
+        <!-- PANEL JUGADOR 2 (NEGRAS) - Arriba en móvil (rotado), Derecha en escritorio -->
+        <button id="panel-p2" 
+            class="clock-panel flex-1 flex flex-col items-center justify-center relative bg-slate-800 text-slate-400 border-b md:border-b-0 md:border-l border-slate-700/50 cursor-pointer focus:outline-none p-4 order-1 md:order-3"
+            aria-label="Reloj de Negras">
+            
+            <div class="player-rotate flex flex-col items-center justify-center w-full h-full pointer-events-none">
+                <!-- Etiqueta superior e indicador de jugadas -->
+                <div class="flex items-center justify-between w-full max-w-md px-4 mb-2 sm:mb-6">
+                    <span class="flex items-center gap-2 text-sm sm:text-base font-semibold uppercase tracking-wider opacity-80">
+                        <span class="w-3 h-3 rounded-full bg-slate-950 border border-slate-500"></span>
+                        Negras
+                    </span>
+                    <span class="text-xs sm:text-sm font-medium bg-black/20 px-3 py-1 rounded-full">
+                        Jugadas: <span id="moves-p2" class="font-mono-clock font-bold">0</span>
+                    </span>
+                </div>
+
+                <!-- Reloj Digital -->
+                <div id="time-p2" class="font-mono-clock text-6xl sm:text-7xl lg:text-8xl xl:text-9xl font-extrabold tracking-tight">
+                    05:00
+                </div>
+
+                <!-- Estado / Bandera caída -->
+                <div id="status-p2" class="mt-4 h-6 text-sm sm:text-base font-semibold tracking-wide uppercase">
+                    <!-- Dinámico -->
+                </div>
+            </div>
+        </button>
+
+        <!-- BARRA DE CONTROLES CENTRALES -->
+        <div class="z-20 flex md:flex-col items-center justify-center gap-3 sm:gap-5 px-4 py-3 md:py-6 md:px-3 bg-slate-900/95 backdrop-blur-md border-y md:border-y-0 md:border-x border-slate-800 shadow-2xl order-2">
+            
+            <!-- Botón Iniciar / Pausar -->
+            <button id="btn-pause" title="Iniciar / Pausar (Tecla P)"
+                class="p-3 sm:p-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition-all active:scale-95 shadow-lg border border-slate-700/50 disabled:opacity-40 disabled:cursor-not-allowed">
+                <!-- Icono Pausa -->
+                <svg id="icon-pause" class="w-6 h-6 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 9v6m4-6v6" />
+                </svg>
+                <!-- Icono Play -->
+                <svg id="icon-play" class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M8 5v14l11-7z" />
+                </svg>
+            </button>
+
+            <!-- Botón Reiniciar -->
+            <button id="btn-reset" title="Reiniciar partida (Tecla R)"
+                class="p-3 sm:p-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition-all active:scale-95 shadow-lg border border-slate-700/50">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+            </button>
+
+            <!-- Botón Configuración -->
+            <button id="btn-settings" title="Configuración de tiempo"
+                class="p-3 sm:p-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition-all active:scale-95 shadow-lg border border-slate-700/50">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+            </button>
+
+            <!-- Botón Sonido -->
+            <button id="btn-sound" title="Activar/Desactivar sonido"
+                class="p-3 sm:p-4 rounded-2xl bg-slate-800 hover:bg-slate-700 text-emerald-400 transition-all active:scale-95 shadow-lg border border-slate-700/50">
+                <!-- Icono Sonido On -->
+                <svg id="icon-sound-on" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                </svg>
+                <!-- Icono Sonido Off -->
+                <svg id="icon-sound-off" class="w-6 h-6 hidden text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+                </svg>
+            </button>
+
+            <!-- Atajos indicador (solo desktop) -->
+            <div class="hidden md:flex flex-col items-center text-[10px] text-slate-500 mt-auto gap-1 text-center font-medium">
+                <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-700 text-slate-300">Espacio</kbd> Turno</span>
+                <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-700 text-slate-300">P</kbd> Pausa</span>
+                <span><kbd class="px-1.5 py-0.5 bg-slate-800 rounded border border-slate-700 text-slate-300">R</kbd> Reinicio</span>
+            </div>
+        </div>
+
+        <!-- PANEL JUGADOR 1 (BLANCAS) - Abajo en móvil, Izquierda en escritorio -->
+        <button id="panel-p1" 
+            class="clock-panel flex-1 flex flex-col items-center justify-center relative bg-slate-800 text-slate-400 border-t md:border-t-0 md:border-r border-slate-700/50 cursor-pointer focus:outline-none p-4 order-3 md:order-1"
+            aria-label="Reloj de Blancas">
+            
+            <div class="flex flex-col items-center justify-center w-full h-full pointer-events-none">
+                <!-- Etiqueta superior e indicador de jugadas -->
+                <div class="flex items-center justify-between w-full max-w-md px-4 mb-2 sm:mb-6">
+                    <span class="flex items-center gap-2 text-sm sm:text-base font-semibold uppercase tracking-wider opacity-80">
+                        <span class="w-3 h-3 rounded-full bg-white border border-slate-300"></span>
+                        Blancas
+                    </span>
+                    <span class="text-xs sm:text-sm font-medium bg-black/20 px-3 py-1 rounded-full">
+                        Jugadas: <span id="moves-p1" class="font-mono-clock font-bold">0</span>
+                    </span>
+                </div>
+
+                <!-- Reloj Digital -->
+                <div id="time-p1" class="font-mono-clock text-6xl sm:text-7xl lg:text-8xl xl:text-9xl font-extrabold tracking-tight">
+                    05:00
+                </div>
+
+                <!-- Estado / Bandera caída -->
+                <div id="status-p1" class="mt-4 h-6 text-sm sm:text-base font-semibold tracking-wide uppercase">
+                    Toca para iniciar
+                </div>
+            </div>
+        </button>
+
+    </main>
+
+    <!-- MODAL DE CONFIGURACIÓN -->
+    <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl p-6 sm:p-8">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-xl sm:text-2xl font-bold text-white">Control de Tiempo</h2>
+                <button id="btn-close-modal" class="p-2 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition-colors">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Controles predefinidos -->
+            <div class="space-y-5">
+                <div>
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Bala (Bullet)</h3>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button class="preset-btn py-3 px-4 rounded-xl bg-slate-800 hover:bg-emerald-600 text-white font-semibold transition-all border border-slate-700" data-min="1" data-inc="0">1 + 0</button>
+                        <button class="preset-btn py-3 px-4 rounded-xl bg-slate-800 hover:bg-emerald-600 text-white font-semibold transition-all border border-slate-700" data-min="1" data-inc="1">1 + 1</button>
+                    </div>
+                </div>
+
+                <div>
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Blitz</h3>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <button class="preset-btn py-3 px-4 rounded-xl bg-slate-800 hover:bg-emerald-600 text-white font-semibold transition-all border border-slate-700" data-min="3" data-inc="0">3 + 0</button>
+                        <button class="preset-btn py-3 px-4 rounded-xl bg-slate-800 hover:bg-emerald-600 text-white font-semibold transition-all border border-slate-700" data-min="3" data-inc="2">3 + 2</button>
+                        <button class="preset-btn py-3 px-4 rounded-xl bg-slate-800 hover:bg-emerald-600 text-white font-semibold transition-all border border-slate-700" data-min="5" data-inc="0">5 + 0</button>
+                        <button class="preset-btn py-3 px-4 rounded-xl bg-slate-800 hover:bg-emerald-600 text-white font-semibold transition-all border border-slate-700" data-min="5" data-inc="3">5 + 3</button>
+                    </div>
+                </div>
+
+                <div>
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Rápida y Clásica</h3>
+                    <div class="grid grid-cols-3 gap-3">
+                        <button class="preset-btn py-3 px-4 rounded-xl bg-slate-800 hover:bg-emerald-600 text-white font-semibold transition-all border border-slate-700" data-min="10" data-inc="0">10 + 0</button>
+                        <button class="preset-btn py-3 px-4 rounded-xl bg-slate-800 hover:bg-emerald-600 text-white font-semibold transition-all border border-slate-700" data-min="15" data-inc="10">15 + 10</button>
+                        <button class="preset-btn py-3 px-4 rounded-xl bg-slate-800 hover:bg-emerald-600 text-white font-semibold transition-all border border-slate-700" data-min="30" data-inc="0">30 + 0</button>
+                    </div>
+                </div>
+
+                <hr class="border-slate-800">
+
+                <!-- Personalizado -->
+                <div>
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Personalizado (por jugador)</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <!-- Blancas -->
+                        <div class="bg-slate-800/60 p-4 rounded-2xl border border-slate-700/50">
+                            <div class="flex items-center gap-2 mb-3 text-sm font-semibold text-white">
+                                <span class="w-2.5 h-2.5 rounded-full bg-white"></span> Blancas
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs text-slate-400 mb-1">Minutos</label>
+                                    <input id="custom-p1-min" type="number" min="0" max="180" value="5" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono-clock focus:outline-none focus:border-emerald-500">
+                                </div>
+                                <div>
+                                    <label class="block text-xs text-slate-400 mb-1">Inc. (seg)</label>
+                                    <input id="custom-p1-inc" type="number" min="0" max="120" value="0" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono-clock focus:outline-none focus:border-emerald-500">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Negras -->
+                        <div class="bg-slate-800/60 p-4 rounded-2xl border border-slate-700/50">
+                            <div class="flex items-center gap-2 mb-3 text-sm font-semibold text-white">
+                                <span class="w-2.5 h-2.5 rounded-full bg-slate-950 border border-slate-500"></span> Negras
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs text-slate-400 mb-1">Minutos</label>
+                                    <input id="custom-p2-min" type="number" min="0" max="180" value="5" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono-clock focus:outline-none focus:border-emerald-500">
+                                </div>
+                                <div>
+                                    <label class="block text-xs text-slate-400 mb-1">Inc. (seg)</label>
+                                    <input id="custom-p2-inc" type="number" min="0" max="120" value="0" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono-clock focus:outline-none focus:border-emerald-500">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button id="btn-apply-custom" class="w-full mt-4 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-all shadow-lg active:scale-[0.98]">
+                        Aplicar y Reiniciar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Estado del Reloj ---
+        const state = {
+            // Configuración en milisegundos
+            config: {
+                p1Base: 5 * 60 * 1000,
+                p1Inc: 0,
+                p2Base: 5 * 60 * 1000,
+                p2Inc: 0
+            },
+            // Tiempo restante en milisegundos
+            p1Time: 5 * 60 * 1000,
+            p2Time: 5 * 60 * 1000,
+            // Jugadas realizadas
+            p1Moves: 0,
+            p2Moves: 0,
+            // Jugador activo: null (no iniciado), 'p1', 'p2'
+            activePlayer: null,
+            // Estado del juego: 'idle', 'running', 'paused', 'finished'
+            status: 'idle',
+            // Último timestamp para cálculo preciso con delta time
+            lastTick: null,
+            // ID de requestAnimationFrame
+            rafId: null,
+            // Sonido habilitado
+            soundEnabled: true,
+            // Registro de aviso de poco tiempo ya reproducido
+            lowTimeAlertPlayed: { p1: false, p2: false }
+        };
+
+        // --- Elementos del DOM ---
+        const dom = {
+            panelP1: document.getElementById('panel-p1'),
+            panelP2: document.getElementById('panel-p2'),
+            timeP1: document.getElementById('time-p1'),
+            timeP2: document.getElementById('time-p2'),
+            movesP1: document.getElementById('moves-p1'),
+            movesP2: document.getElementById('moves-p2'),
+            statusP1: document.getElementById('status-p1'),
+            statusP2: document.getElementById('status-p2'),
+            btnPause: document.getElementById('btn-pause'),
+            iconPlay: document.getElementById('icon-play'),
+            iconPause: document.getElementById('icon-pause'),
+            btnReset: document.getElementById('btn-reset'),
+            btnSettings: document.getElementById('btn-settings'),
+            btnSound: document.getElementById('btn-sound'),
+            iconSoundOn: document.getElementById('icon-sound-on'),
+            iconSoundOff: document.getElementById('icon-sound-off'),
+            modal: document.getElementById('settings-modal'),
+            btnCloseModal: document.getElementById('btn-close-modal'),
+            btnApplyCustom: document.getElementById('btn-apply-custom'),
+            customP1Min: document.getElementById('custom-p1-min'),
+            customP1Inc: document.getElementById('custom-p1-inc'),
+            customP2Min: document.getElementById('custom-p2-min'),
+            customP2Inc: document.getElementById('custom-p2-inc'),
+            presetBtns: document.querySelectorAll('.preset-btn')
+        };
+
+        // --- Sistema de Audio con Tone.js ---
+        let synth = null;
+        function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.Synth({
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.005, decay: 0.05, sustain: 0, release: 0.05 }
+                }).toDestination();
+            }
+        }
+
+        function playClickSound(isPlayer1) {
+            if (!state.soundEnabled) return;
+            try {
+                initAudio();
+                if (Tone.context.state !== 'running') Tone.start();
+                const note = isPlayer1 ? 'C5' : 'A4';
+                synth.triggerAttackRelease(note, '0.04');
+            } catch (e) { /* Silenciar errores de autoplay */ }
+        }
+
+        function playLowTimeSound() {
+            if (!state.soundEnabled) return;
+            try {
+                initAudio();
+                if (Tone.context.state !== 'running') Tone.start();
+                synth.triggerAttackRelease('E5', '0.1');
+            } catch (e) {}
+        }
+
+        function playFlagSound() {
+            if (!state.soundEnabled) return;
+            try {
+                initAudio();
+                if (Tone.context.state !== 'running') Tone.start();
+                const now = Tone.now();
+                synth.triggerAttackRelease('A4', '0.15', now);
+                synth.triggerAttackRelease('F4', '0.3', now + 0.16);
+            } catch (e) {}
+        }
+
+        // --- Formateo de Tiempo ---
+        function formatTime(ms) {
+            const clamped = Math.max(0, ms);
+            const totalSeconds = Math.floor(clamped / 1000);
+            const hours = Math.floor(totalSeconds / 3600);
+            const minutes = Math.floor((totalSeconds % 3600) / 60);
+            const seconds = totalSeconds % 60;
+
+            if (clamped < 20000 && clamped > 0) {
+                // Mostrar décimas de segundo cuando quedan menos de 20 segundos
+                const tenths = Math.floor((clamped % 1000) / 100);
+                return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${tenths}`;
+            }
+
+            if (hours > 0) {
+                return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+            }
+
+            return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+        }
+
+        // --- Actualización Visual (UI) ---
+        function updateUI() {
+            // Actualizar textos de tiempo
+            dom.timeP1.textContent = formatTime(state.p1Time);
+            dom.timeP2.textContent = formatTime(state.p2Time);
+
+            // Actualizar contadores de jugadas
+            dom.movesP1.textContent = state.p1Moves;
+            dom.movesP2.textContent = state.p2Moves;
+
+            // Actualizar estilos de los paneles
+            updatePanelStyle(dom.panelP1, dom.statusP1, 'p1', state.p1Time);
+            updatePanelStyle(dom.panelP2, dom.statusP2, 'p2', state.p2Time);
+
+            // Actualizar botón central Play / Pause
+            if (state.status === 'running') {
+                dom.iconPlay.classList.add('hidden');
+                dom.iconPause.classList.remove('hidden');
+                dom.btnPause.disabled = false;
+            } else if (state.status === 'paused') {
+                dom.iconPlay.classList.remove('hidden');
+                dom.iconPause.classList.add('hidden');
+                dom.btnPause.disabled = false;
+            } else if (state.status === 'idle') {
+                dom.iconPlay.classList.remove('hidden');
+                dom.iconPause.classList.add('hidden');
+                dom.btnPause.disabled = true;
+            } else {
+                // finished
+                dom.iconPlay.classList.remove('hidden');
+                dom.iconPause.classList.add('hidden');
+                dom.btnPause.disabled = true;
+            }
+        }
+
+        function updatePanelStyle(panel, statusEl, playerKey, timeMs) {
+            const isActive = state.activePlayer === playerKey && state.status === 'running';
+            const isPausedActive = state.activePlayer === playerKey && state.status === 'paused';
+            const isFlagged = timeMs <= 0;
+            const isLowTime = timeMs > 0 && timeMs <= 20000;
+
+            // Limpiar clases de estado
+            panel.classList.remove(
+                'bg-emerald-500', 'text-slate-950',
+                'bg-slate-800', 'text-slate-400',
+                'bg-amber-500', 'bg-red-600', 'text-white',
+                'animate-low-time', 'shadow-inner'
+            );
+
+            if (isFlagged) {
+                panel.classList.add('bg-red-600', 'text-white');
+                statusEl.textContent = '¡Bandera caída!';
+            } else if (isActive) {
+                if (isLowTime) {
+                    panel.classList.add('animate-low-time', 'text-white');
+                    statusEl.textContent = '¡Poco tiempo!';
+                } else {
+                    panel.classList.add('bg-emerald-500', 'text-slate-950', 'shadow-inner');
+                    statusEl.textContent = 'Tu turno';
+                }
+            } else if (isPausedActive) {
+                panel.classList.add('bg-amber-500', 'text-slate-950');
+                statusEl.textContent = 'En pausa';
+            } else {
+                panel.classList.add('bg-slate-800', 'text-slate-400');
+                if (state.status === 'idle') {
+                    statusEl.textContent = playerKey === 'p1' ? 'Toca para iniciar' : 'Esperando';
+                } else {
+                    statusEl.textContent = '';
+                }
+            }
+        }
+
+        // --- Bucle Principal del Reloj ---
+        function tick(timestamp) {
+            if (state.status !== 'running') return;
+
+            if (!state.lastTick) {
+                state.lastTick = timestamp;
+            }
+            const delta = timestamp - state.lastTick;
+            state.lastTick = timestamp;
+
+            if (state.activePlayer === 'p1') {
+                state.p1Time = Math.max(0, state.p1Time - delta);
+                if (state.p1Time <= 20000 && !state.lowTimeAlertPlayed.p1 && state.p1Time > 0) {
+                    state.lowTimeAlertPlayed.p1 = true;
+                    playLowTimeSound();
+                }
+                if (state.p1Time <= 0) {
+                    handleFlagFall();
+                    return;
+                }
+            } else if (state.activePlayer === 'p2') {
+                state.p2Time = Math.max(0, state.p2Time - delta);
+                if (state.p2Time <= 20000 && !state.lowTimeAlertPlayed.p2 && state.p2Time > 0) {
+                    state.lowTimeAlertPlayed.p2 = true;
+                    playLowTimeSound();
+                }
+                if (state.p2Time <= 0) {
+                    handleFlagFall();
+                    return;
+                }
+            }
+
+            updateUI();
+            state.rafId = requestAnimationFrame(tick);
+        }
+
+        function handleFlagFall() {
+            state.status = 'finished';
+            cancelAnimationFrame(state.rafId);
+            playFlagSound();
+            updateUI();
+        }
+
+        // --- Lógica de Turnos ---
+        function pressClock(playerKey) {
+            if (state.status === 'finished') return;
+
+            // Si está en espera (idle), el primer toque inicia el reloj del oponente
+            if (state.status === 'idle') {
+                state.status = 'running';
+                state.activePlayer = playerKey === 'p1' ? 'p2' : 'p1';
+                state.lastTick = performance.now();
+                if (playerKey === 'p1') {
+                    state.p1Moves++;
+                } else {
+                    state.p2Moves++;
+                }
+                playClickSound(playerKey === 'p1');
+                updateUI();
+                state.rafId = requestAnimationFrame(tick);
+                return;
+            }
+
+            // Si está pausado y pulsan el panel del jugador activo, reanuda
+            if (state.status === 'paused') {
+                if (state.activePlayer === playerKey) {
+                    togglePause();
+                }
+                return;
+            }
+
+            // Solo el jugador activo puede pulsar su reloj
+            if (state.status === 'running' && state.activePlayer === playerKey) {
+                if (playerKey === 'p1') {
+                    state.p1Time += state.config.p1Inc;
+                    state.p1Moves++;
+                    state.activePlayer = 'p2';
+                    // Resetear alerta si con el incremento subió de 20s
+                    if (state.p1Time > 20000) state.lowTimeAlertPlayed.p1 = false;
+                } else {
+                    state.p2Time += state.config.p2Inc;
+                    state.p2Moves++;
+                    state.activePlayer = 'p1';
+                    if (state.p2Time > 20000) state.lowTimeAlertPlayed.p2 = false;
+                }
+
+                state.lastTick = performance.now();
+                playClickSound(playerKey === 'p1');
+                updateUI();
+            }
+        }
+
+        function togglePause() {
+            if (state.status === 'running') {
+                state.status = 'paused';
+                cancelAnimationFrame(state.rafId);
+                updateUI();
+            } else if (state.status === 'paused') {
+                state.status = 'running';
+                state.lastTick = performance.now();
+                updateUI();
+                state.rafId = requestAnimationFrame(tick);
+            }
+        }
+
+        function resetGame() {
+            cancelAnimationFrame(state.rafId);
+            state.p1Time = state.config.p1Base;
+            state.p2Time = state.config.p2Base;
+            state.p1Moves = 0;
+            state.p2Moves = 0;
+            state.activePlayer = null;
+            state.status = 'idle';
+            state.lastTick = null;
+            state.lowTimeAlertPlayed = { p1: false, p2: false };
+            updateUI();
+        }
+
+        // --- Eventos ---
+        dom.panelP1.addEventListener('click', () => pressClock('p1'));
+        dom.panelP2.addEventListener('click', () => pressClock('p2'));
+        dom.btnPause.addEventListener('click', togglePause);
+        dom.btnReset.addEventListener('click', resetGame);
+
+        dom.btnSound.addEventListener('click', () => {
+            state.soundEnabled = !state.soundEnabled;
+            if (state.soundEnabled) {
+                dom.iconSoundOn.classList.remove('hidden');
+                dom.iconSoundOff.classList.add('hidden');
+                dom.btnSound.classList.replace('text-slate-400', 'text-emerald-400');
+            } else {
+                dom.iconSoundOn.classList.add('hidden');
+                dom.iconSoundOff.classList.remove('hidden');
+                dom.btnSound.classList.replace('text-emerald-400', 'text-slate-400');
+            }
+        });
+
+        // Atajos de Teclado
+        document.addEventListener('keydown', (e) => {
+            // Ignorar atajos si el modal está abierto y el foco está en un input
+            if (!dom.modal.classList.contains('hidden')) {
+                if (e.key === 'Escape') closeModal();
+                return;
+            }
+
+            if (e.code === 'Space') {
+                e.preventDefault();
+                if (state.status === 'idle') {
+                    pressClock('p1');
+                } else if (state.status === 'running') {
+                    pressClock(state.activePlayer);
+                }
+            } else if (e.key.toLowerCase() === 'p') {
+                togglePause();
+            } else if (e.key.toLowerCase() === 'r') {
+                resetGame();
+            }
+        });
+
+        // Modal de Configuración
+        function openModal() {
+            if (state.status === 'running') togglePause();
+            dom.modal.classList.remove('hidden');
+            dom.modal.classList.add('flex');
+        }
+
+        function closeModal() {
+            dom.modal.classList.add('hidden');
+            dom.modal.classList.remove('flex');
+        }
+
+        dom.btnSettings.addEventListener('click', openModal);
+        dom.btnCloseModal.addEventListener('click', closeModal);
+        dom.modal.addEventListener('click', (e) => {
+            if (e.target === dom.modal) closeModal();
+        });
+
+        // Presets
+        dom.presetBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const min = parseInt(btn.dataset.min, 10);
+                const inc = parseInt(btn.dataset.inc, 10);
+                state.config.p1Base = min * 60 * 1000;
+                state.config.p1Inc = inc * 1000;
+                state.config.p2Base = min * 60 * 1000;
+                state.config.p2Inc = inc * 1000;
+
+                // Sincronizar inputs personalizados
+                dom.customP1Min.value = min;
+                dom.customP1Inc.value = inc;
+                dom.customP2Min.value = min;
+                dom.customP2Inc.value = inc;
+
+                resetGame();
+                closeModal();
+            });
+        });
+
+        // Personalizado
+        dom.btnApplyCustom.addEventListener('click', () => {
+            const p1m = Math.max(0, parseInt(dom.customP1Min.value, 10) || 0);
+            const p1i = Math.max(0, parseInt(dom.customP1Inc.value, 10) || 0);
+            const p2m = Math.max(0, parseInt(dom.customP2Min.value, 10) || 0);
+            const p2i = Math.max(0, parseInt(dom.customP2Inc.value, 10) || 0);
+
+            // Asegurar al menos 10 segundos si el usuario pone 0 minutos y 0 incremento
+            state.config.p1Base = (p1m === 0 ? 10 : p1m * 60) * 1000;
+            state.config.p1Inc = p1i * 1000;
+            state.config.p2Base = (p2m === 0 ? 10 : p2m * 60) * 1000;
+            state.config.p2Inc = p2i * 1000;
+
+            resetGame();
+            closeModal();
+        });
+
+        // Inicialización
+        updateUI();
+    </script>
+</body>
+</html>
